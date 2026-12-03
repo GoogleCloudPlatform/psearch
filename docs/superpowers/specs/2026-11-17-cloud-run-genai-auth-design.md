@@ -4,7 +4,7 @@
 
 Across the PSearch repository (`commit 29da444355ed68904063e482825919e926fffa12`), Terraform Cloud Run modules (`gen_ai`, `ingestion_source`, `search_api`, and `ui`) exposed `roles/run.invoker` to `allUsers` with unrestricted ingress while sharing the over-privileged `ingestion-service-account` (`roles/bigquery.user`, `roles/storage.objectAdmin`, `roles/spanner.databaseAdmin`, `roles/datastore.owner`, `roles/cloudfunctions.developer`, `roles/run.developer`). At the application layer, `src/psearch/gen_ai/main.py` implemented zero authentication on any route (`/conversational-search`, `/enrichment`, `/marketing`, `/generate-enhanced-image`, `/generate-sql`, `/sql/task-status/{task_id}`, `/sql/tasks-summary`, `/sql/simple-fix`, `/sql/validate`, `/sql/fix`, `/sql/analyze`), and `src/psearch/serving/internal/api/routes.go` gated only admin writes (`X-Admin-Token`), leaving Vertex AI embedding/LLM and Spanner endpoints unauthenticated.
 
-Building on the `ingestion_source` remediation (`fix/ingestion-source-auth`), this design closes the remaining S1 `CWE-306` / `TP_CALLER_SET_TOO_BROAD` attack surface across `gen_ai`, `search_api` (`psearch-serving`), `ui`, and `iam`.
+Building on the `ingestion_source` remediation (`fix/ingestion-source-auth`), this design closes the remaining missing-authentication (`CWE-306`) attack surface across `gen_ai`, `search_api` (`psearch-serving`), `ui`, and `iam`.
 
 ## Goals
 
@@ -19,7 +19,7 @@ Building on the `ingestion_source` remediation (`fix/ingestion-source-auth`), th
 3. **Enforce fail-closed FastAPI authentication and boundary hardening in `src/psearch/gen_ai/`**:
    - Require `require_auth` (`GEN_AI_ADMIN_TOKEN` / `ADMIN_TOKEN` via `X-Admin-Token` or Google OIDC `Bearer` token with `GEN_AI_AUTH_AUDIENCE` + `GEN_AI_ALLOWED_PRINCIPALS` / `GEN_AI_ALLOWED_DOMAINS`) across all 11 operational endpoints on `protected_router`; fail closed (`403`) when unconfigured.
    - Keep only `GET /` and `GET /health` public, disable `/docs`, `/redoc`, and `/openapi.json`, restrict CORS via explicit non-wildcard `ALLOWED_ORIGINS`, convert import-time GCP client singletons to FastAPI `Depends(...)` factories, validate `task_id` as UUIDv4, bound free-form SQL payload lengths, and sanitize `500` error responses.
-   - **Prevent paid-inference cost-amplification & `/generate-sql` wallet-drain DoS (Finding `43dda815-be8b-4cb3-94df-d9e9b7a897aa`)**:
+   - **Prevent paid-inference cost-amplification & `/generate-sql` wallet-drain DoS**:
      - Enforce thread-safe per-principal sliding-window rate limiting (`HTTP 429` + `Retry-After`) across paid `gen_ai` endpoints (`GEN_AI_RATE_LIMIT_PER_MINUTE` default `60`, stricter `GEN_AI_SQL_TASK_RATE_LIMIT_PER_MINUTE` default `10` on `/generate-sql`, and separate `GEN_AI_STATUS_RATE_LIMIT_PER_MINUTE` default `300` on `/sql/task-status` & `/sql/tasks-summary` so UI polling never self-DoSes).
      - Enforce a per-instance concurrent `/generate-sql` background-task ceiling (`GEN_AI_MAX_CONCURRENT_SQL_TASKS`, default `3`), rejecting excess `/generate-sql` requests immediately with `HTTP 429` before initializing tasks, queuing `BackgroundTasks`, or calling Vertex AI / BigQuery, and always releasing slots in `finally`.
      - Synchronize `task_manager.py` with a `threading.Lock()` and bound stored task records (`MAX_STORED_TASKS = 1000`, evicting oldest terminal entries).

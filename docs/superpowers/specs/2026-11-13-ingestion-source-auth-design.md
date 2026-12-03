@@ -4,7 +4,7 @@
 
 `ingestion-source-service` (`src/iac/modules/ingestion_source/main.tf` and `src/psearch/ingestion_source/main.py`) is currently deployed as a publicly invokable Cloud Run service (`allUsers` granted `roles/run.invoker`), running as the shared over-privileged `ingestion-service-account` (`roles/bigquery.user`, `roles/storage.objectAdmin`, `roles/spanner.databaseAdmin`, `roles/datastore.owner`, `roles/cloudfunctions.developer`, `roles/run.developer`), with zero application-level authentication on any FastAPI route.
 
-As reported in VulnHunt S1 finding (`CWE-306` / `TP_CALLER_SET_TOO_BROAD`), any unauthenticated caller can:
+Due to missing authentication (`CWE-306`), any unauthenticated caller can:
 1. Create arbitrary BigQuery datasets and tables (`POST /datasets`, `POST /tables`, `POST /ensure-dataset`).
 2. Overwrite or truncate existing BigQuery tables via `WRITE_TRUNCATE` load jobs (`POST /create_and_load`, `POST /load`).
 3. Upload unbounded CSV/JSON payloads into `gs://{project_id}_psearch_raw/` while reading full files into memory (`POST /upload`, `storage_service.py`, `schema_detection_service.py`).
