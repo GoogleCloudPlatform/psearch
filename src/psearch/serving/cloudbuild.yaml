@@ -38,8 +38,9 @@ steps:
       '--image', '${_REGION}-docker.pkg.dev/${_PROJECT_ID}/${_REPOSITORY}/${_IMAGE_NAME}:latest',
       '--region', '${_REGION}',
       '--platform', 'managed',
-      '--allow-unauthenticated',
-      '--set-env-vars', 'PROJECT_ID=${_PROJECT_ID},REGION=${_REGION},SPANNER_INSTANCE_ID=${_SPANNER_INSTANCE_ID},SPANNER_DATABASE_ID=${_SPANNER_DATABASE_ID}'
+      '--no-allow-unauthenticated',
+      '--ingress', 'internal-and-cloud-load-balancing',
+      '--set-env-vars', 'PROJECT_ID=${_PROJECT_ID},REGION=${_REGION},SPANNER_INSTANCE_ID=${_SPANNER_INSTANCE_ID},SPANNER_DATABASE_ID=${_SPANNER_DATABASE_ID},ENVIRONMENT=production,REQUIRE_API_AUTH=true'
     ]
 
 images:

@@ -522,3 +522,24 @@ func TestClaimsFromPayloadRequiresStrictBoolEmailVerified(t *testing.T) {
 		t.Fatalf("unexpected claimsFromPayload result: %+v", got)
 	}
 }
+
+func TestCloudBuildDeploysPrivateWithAuth(t *testing.T) {
+	raw, err := os.ReadFile(filepath.Join("..", "..", "cloudbuild.yaml"))
+	if err != nil {
+		t.Fatalf("read cloudbuild.yaml: %v", err)
+	}
+	content := string(raw)
+	if strings.Contains(content, "--allow-unauthenticated") {
+		t.Fatal("cloudbuild.yaml must not pass --allow-unauthenticated")
+	}
+	for _, want := range []string{
+		"'--no-allow-unauthenticated'",
+		"'--ingress', 'internal-and-cloud-load-balancing'",
+		"ENVIRONMENT=production",
+		"REQUIRE_API_AUTH=true",
+	} {
+		if !strings.Contains(content, want) {
+			t.Errorf("cloudbuild.yaml missing %s", want)
+		}
+	}
+}

@@ -240,7 +240,7 @@ git commit -m "feat(ui): propagate auth headers across GenAI and Search API clie
 
 ---
 
-### Task 5: Per-Principal Rate Limiting & Concurrent `/generate-sql` Background-Task Ceiling (`43dda815-be8b-4cb3-94df-d9e9b7a897aa`)
+### Task 5: Per-Principal Rate Limiting & Concurrent `/generate-sql` Background-Task Ceiling
 
 **Files:**
 - Create: `src/psearch/gen_ai/rate_limit.py`
