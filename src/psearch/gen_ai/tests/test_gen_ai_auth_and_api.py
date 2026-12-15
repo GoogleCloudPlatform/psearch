@@ -67,7 +67,13 @@ try:
     from psearch.gen_ai.services.sql.pipeline.transformation_pipeline import (
         TransformationPipeline,
     )
-    from psearch.gen_ai.services.sql.validation.sql_validator import SQLValidator
+    from psearch.gen_ai.services.sql.validation.dry_run_policy import (
+        SQLDryRunPolicyError,
+    )
+    from psearch.gen_ai.services.sql.validation.sql_validator import (
+        SQLValidator,
+        _extract_ctas_query_body,
+    )
     from psearch.gen_ai.tasks import task_manager
 except ModuleNotFoundError as exc:
     if exc.name not in {
@@ -96,7 +102,11 @@ except ModuleNotFoundError as exc:
     from gen_ai.services.sql.pipeline.transformation_pipeline import (
         TransformationPipeline,
     )
-    from gen_ai.services.sql.validation.sql_validator import SQLValidator
+    from gen_ai.services.sql.validation.dry_run_policy import SQLDryRunPolicyError
+    from gen_ai.services.sql.validation.sql_validator import (
+        SQLValidator,
+        _extract_ctas_query_body,
+    )
     from gen_ai.tasks import task_manager
 
 
@@ -1241,31 +1251,39 @@ def test_ctas_dry_run_falls_back_to_inner_select_under_readonly_gen_ai_sa(
         assert res_bad_col["details"]["missing_field"] == "foo"
         assert "https://bigquery.googleapis.com" not in (res_bad_col.get("error_message") or "")
 
-        # 3. Multi-statement SQL or non-CTAS SQL is NEVER extracted; OPTIONS(description="AS SELECT 1") IS extracted cleanly
-        for rejected_sql in (
+        # 3. Multi-statement SQL or non-CTAS SQL is NEVER extracted and is rejected before BigQuery;
+        #    a plain SELECT on an allowlisted dataset hits BigQuery once without retry.
+        for policy_blocked_sql in (
             "CREATE OR REPLACE TABLE t AS SELECT 1; DROP TABLE x",
             "CREATE OR REPLACE TABLE t AS SELECT 1; DROP TABLE x;",
             "CREATE TABLE t (id INT64); SELECT 1 AS id",
             "CREATE OR REPLACE TABLE t AS DROP TABLE x",
-            "SELECT * FROM `readonly-proj.psearch_raw.missing_tbl`",
         ):
+            assert _extract_ctas_query_body(policy_blocked_sql) is None
             seen_queries.clear()
-            mock_bq_client.query.side_effect = lambda sql, **kw: (
-                seen_queries.append(sql),
-                (_ for _ in ()).throw(
-                    Forbidden(
-                        "POST https://bigquery.googleapis.com/bigquery/v2/projects/secret-proj/jobs: "
-                        "Access Denied: Table secret-proj:raw.tbl"
-                    )
-                ),
-            )[1]
-            res_rejected = validator.validate_sql_dry_run(rejected_sql)
-            assert res_rejected["valid"] is False
-            assert len(seen_queries) == 1, f"Must not retry inner query for: {rejected_sql}"
-            assert res_rejected["details"] == {"reason": "access_denied"}
-            assert "error_type" not in res_rejected["details"]
-            assert "https://bigquery.googleapis.com" not in res_rejected["error"]
-            assert "https://bigquery.googleapis.com" not in res_rejected["error_message"]
+            with pytest.raises(SQLDryRunPolicyError):
+                validator.validate_sql_dry_run(policy_blocked_sql)
+            assert seen_queries == [], f"Must reject before BigQuery: {policy_blocked_sql}"
+
+        seen_queries.clear()
+        mock_bq_client.query.side_effect = lambda sql, **kw: (
+            seen_queries.append(sql),
+            (_ for _ in ()).throw(
+                Forbidden(
+                    "POST https://bigquery.googleapis.com/bigquery/v2/projects/secret-proj/jobs: "
+                    "Access Denied: Table secret-proj:raw.tbl"
+                )
+            ),
+        )[1]
+        res_rejected = validator.validate_sql_dry_run(
+            "SELECT * FROM `readonly-proj.psearch_raw.missing_tbl`"
+        )
+        assert res_rejected["valid"] is False
+        assert len(seen_queries) == 1
+        assert res_rejected["details"] == {"reason": "access_denied"}
+        assert "error_type" not in res_rejected["details"]
+        assert "https://bigquery.googleapis.com" not in res_rejected["error"]
+        assert "https://bigquery.googleapis.com" not in res_rejected["error_message"]
 
         seen_queries.clear()
 
@@ -1332,7 +1350,7 @@ def test_ctas_dry_run_falls_back_to_inner_select_under_readonly_gen_ai_sa(
                     raise Forbidden("Access Denied: bigquery.tables.create")
                 raise Forbidden(
                     "POST https://bigquery.googleapis.com/bigquery/v2/projects/secret-proj/jobs: "
-                    "Access Denied: Table readonly-proj:restricted.src: User does not have permission."
+                    "Access Denied: Table readonly-proj:psearch_raw.restricted_src: User does not have permission."
                 )
 
             mock_bq_client.query.side_effect = _ctas_inner_source_forbidden
@@ -1342,7 +1360,7 @@ def test_ctas_dry_run_falls_back_to_inner_select_under_readonly_gen_ai_sa(
                 json={
                     "sql_script": (
                         "CREATE OR REPLACE TABLE `readonly-proj.psearch.products` AS "
-                        "SELECT id FROM `readonly-proj.restricted.src`"
+                        "SELECT id FROM `readonly-proj.psearch_raw.restricted_src`"
                     )
                 },
             )
@@ -1352,6 +1370,19 @@ def test_ctas_dry_run_falls_back_to_inner_select_under_readonly_gen_ai_sa(
             assert forb_body["details"] == {"reason": "access_denied"}
             assert "https://bigquery.googleapis.com" not in http_src_forb.text
             assert "secret-proj" not in http_src_forb.text
+
+            # Non-allowlisted dataset is rejected with HTTP 403 before BigQuery is queried
+            http_disallowed_ds = client.post(
+                "/sql/validate",
+                headers=auth_headers,
+                json={
+                    "sql_script": (
+                        "CREATE OR REPLACE TABLE `readonly-proj.psearch.products` AS "
+                        "SELECT id FROM `readonly-proj.restricted.src`"
+                    )
+                },
+            )
+            assert http_disallowed_ds.status_code == 403
 
         # 5. TransformationPipeline end-to-end: CTAS raising Forbidden on destination table
         #    succeeds on attempt 1 without invoking SQLFixer!

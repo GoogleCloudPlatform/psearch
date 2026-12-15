@@ -37,7 +37,7 @@ from fastapi import (
 )
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
-from google.api_core.exceptions import BadRequest, NotFound
+from google.api_core.exceptions import BadRequest, Forbidden, NotFound
 from google.cloud import bigquery
 import pandas as pd
 from pydantic import BaseModel, ConfigDict, Field, field_validator
@@ -47,6 +47,13 @@ from .services.bigquery_service import BigQueryService
 from .services.dataset_service import DatasetService
 from .services.schema_detection_service import SchemaDetectionService
 from .services.storage_service import StorageService
+from .sql_dry_run_policy import (
+    MAX_DRY_RUN_SQL_CHARS,
+    SQLDryRunConfigError,
+    SQLDryRunPolicyError,
+    SQLDryRunSyntaxError,
+    validate_dry_run_sql,
+)
 from .validation import (
     UploadTooLargeError,
     get_max_upload_size_bytes,
@@ -79,7 +86,7 @@ def _is_os_permission_error(exc: PermissionError) -> bool:
     )
 
 
-def _sanitize_bq_bad_request_message(exc: BadRequest) -> str:
+def _sanitize_bq_bad_request_message(exc: Exception) -> str:
     """Return user-actionable SQL validation message stripped of internal REST URLs."""
     raw = (getattr(exc, "message", None) or "").strip()
     if not raw:
@@ -187,7 +194,7 @@ class JobStatusResponse(BaseModel):
 
 
 class DryRunRequest(BaseModel):
-    sql_script: str
+    sql_script: str = Field(..., max_length=MAX_DRY_RUN_SQL_CHARS)
     max_timeout_seconds: Optional[int] = 30
 
 
@@ -750,18 +757,40 @@ async def dry_run_query(
     if not request.sql_script or not request.sql_script.strip():
         raise HTTPException(status_code=400, detail="SQL script is required")
 
-    try:
-        project_id = os.environ.get("PROJECT_ID")
-        if not project_id:
-            logger.error("PROJECT_ID environment variable is not set")
-            raise HTTPException(
-                status_code=500, detail="Internal server configuration error"
-            )
+    project_id = os.environ.get("PROJECT_ID")
+    if not project_id:
+        logger.error("PROJECT_ID environment variable is not set")
+        raise HTTPException(
+            status_code=500, detail="Internal server configuration error"
+        )
 
+    try:
+        validate_dry_run_sql(
+            request.sql_script,
+            project_id=project_id,
+            env_var="INGESTION_ALLOWED_DATASETS",
+        )
+    except SQLDryRunPolicyError as exc:
+        logger.warning("Rejected SQL dry-run request by policy: %s", exc)
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
+    except SQLDryRunSyntaxError as exc:
+        logger.warning("Rejected malformed SQL dry-run request: %s", exc)
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except SQLDryRunConfigError as exc:
+        logger.error("Invalid SQL dry-run allowlist configuration: %s", exc)
+        raise HTTPException(
+            status_code=500, detail="Internal server configuration error"
+        ) from exc
+
+    try:
         client = bigquery.Client(project=project_id)
-        job_config = bigquery.QueryJobConfig(dry_run=True, use_query_cache=False)
+        job_config = bigquery.QueryJobConfig(
+            dry_run=True,
+            use_query_cache=False,
+            default_dataset=None,
+        )
         timeout_seconds = (
-            float(request.max_timeout_seconds)
+            min(max(float(request.max_timeout_seconds), 1.0), 300.0)
             if request.max_timeout_seconds and request.max_timeout_seconds > 0
             else 30.0
         )
@@ -803,6 +832,15 @@ async def dry_run_query(
             valid=False,
             error=error_message,
             details=error_details if error_details else None,
+        )
+
+    except Forbidden as e:
+        logger.warning(f"BigQuery Forbidden error: {str(e)}")
+        error_message = _sanitize_bq_bad_request_message(e)
+        return DryRunResponse(
+            valid=False,
+            error=error_message,
+            details={"error_type": "access_denied"},
         )
 
     except NotFound as e:

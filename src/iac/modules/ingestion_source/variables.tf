@@ -109,3 +109,14 @@ variable "max_upload_size_bytes" {
   type        = number
   default     = 52428800
 }
+
+variable "ingestion_allowed_datasets" {
+  description = "Comma-separated allowlist of BigQuery dataset IDs permitted for ingestion_source operations and SQL dry-run validation (defaults to psearch_raw,psearch)"
+  type        = string
+  default     = "psearch_raw,psearch"
+
+  validation {
+    condition     = length(trimspace(var.ingestion_allowed_datasets)) > 0 && alltrue([for ds in split(",", var.ingestion_allowed_datasets) : can(regex("^[A-Za-z0-9_]{1,1024}$", trimspace(ds)))])
+    error_message = "ingestion_allowed_datasets must be a non-empty comma-separated list of valid BigQuery dataset IDs (no wildcards)."
+  }
+}

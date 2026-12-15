@@ -15,9 +15,8 @@
 
 """Tests for the SQL generation input validation / output contract layer.
 
-Regression coverage for the "Prompt Injection via unvalidated input in SQL
-Generation" finding (MiniVM 3053018334892130305), which also covered SQL
-injection into the source-data-sample query.
+Regression coverage for prompt injection and SQL injection into the
+source-data-sample query via unvalidated SQL generation inputs.
 
 These tests import only ``input_validation``, so they run without Google Cloud
 credentials:

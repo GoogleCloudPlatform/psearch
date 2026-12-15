@@ -127,6 +127,10 @@ resource "google_cloud_run_v2_service" "gen_ai_service" {
         name  = "GEN_AI_MAX_IMAGE_BYTES"
         value = tostring(var.max_image_bytes)
       }
+      env {
+        name  = "GEN_AI_ALLOWED_DATASETS"
+        value = var.allowed_datasets
+      }
 
       resources {
         limits = {
