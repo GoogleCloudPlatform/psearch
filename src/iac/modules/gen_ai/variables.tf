@@ -153,3 +153,14 @@ variable "max_image_bytes" {
     error_message = "max_image_bytes must be a positive integer."
   }
 }
+
+variable "allowed_datasets" {
+  description = "Comma-separated allowlist of BigQuery dataset IDs permitted in SQL dry-run validation (defaults to psearch_raw,psearch)"
+  type        = string
+  default     = "psearch_raw,psearch"
+
+  validation {
+    condition     = length(trimspace(var.allowed_datasets)) > 0 && alltrue([for ds in split(",", var.allowed_datasets) : can(regex("^[A-Za-z0-9_]{1,1024}$", trimspace(ds)))])
+    error_message = "allowed_datasets must be a non-empty comma-separated list of valid BigQuery dataset IDs (no wildcards)."
+  }
+}

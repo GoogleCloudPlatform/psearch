@@ -21,6 +21,10 @@ from google.cloud import bigquery # Added for fetching sample data
 from ..generation.initial_sql_generator import InitialSQLGenerator
 from ..enhancement.field_analyzer import FieldAnalyzer
 from ..enhancement.semantic_enhancer import SemanticEnhancer
+from ..validation.dry_run_policy import (
+    SQLDryRunPolicyError,
+    SQLDryRunSyntaxError,
+)
 from ..validation.sql_validator import SQLValidator
 from ..fixing.sql_fixer import SQLFixer
 from ..common.schema_utils import SchemaLoader
@@ -227,7 +231,14 @@ class TransformationPipeline:
                     task_manager.update_task_status(task_id, status="failed", error=msg)
                     return
 
-                validation_result = self.sql_validator.validate_sql_dry_run(current_sql)
+                try:
+                    validation_result = self.sql_validator.validate_sql_dry_run(current_sql)
+                except (SQLDryRunPolicyError, SQLDryRunSyntaxError) as exc:
+                    msg = f"Generated SQL rejected by dry-run policy: {exc}"
+                    logger.error("[Task %s] %s", task_id, msg)
+                    task_manager.add_task_log(task_id, f"ERROR: {msg}")
+                    task_manager.update_task_status(task_id, status="failed", error=msg)
+                    return
                 
                 if validation_result["valid"]:
                     task_manager.add_task_log(task_id, f"SQL validation successful. {validation_result.get('message', '')}")

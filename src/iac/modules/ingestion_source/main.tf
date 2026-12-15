@@ -111,6 +111,10 @@ resource "google_cloud_run_v2_service" "ingestion_source_service" {
         name  = "MAX_UPLOAD_SIZE_BYTES"
         value = tostring(var.max_upload_size_bytes)
       }
+      env {
+        name  = "INGESTION_ALLOWED_DATASETS"
+        value = var.ingestion_allowed_datasets
+      }
 
       resources {
         limits = {

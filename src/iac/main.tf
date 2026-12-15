@@ -171,6 +171,7 @@ module "gen_ai" {
   max_concurrent_sql_tasks       = var.gen_ai_max_concurrent_sql_tasks
   allowed_image_hosts            = var.gen_ai_allowed_image_hosts
   max_image_bytes                = var.gen_ai_max_image_bytes
+  allowed_datasets               = var.gen_ai_allowed_datasets
 
   depends_on = [
     time_sleep.wait_for_iam
@@ -189,6 +190,7 @@ module "ingestion_source" {
   ingestion_allowed_domains    = var.ingestion_allowed_domains
   allowed_origins              = var.ingestion_allowed_origins
   max_upload_size_bytes        = var.ingestion_max_upload_size_bytes
+  ingestion_allowed_datasets   = var.ingestion_allowed_datasets
 
   depends_on = [
     time_sleep.wait_for_iam

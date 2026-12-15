@@ -896,6 +896,7 @@ def test_cors_origins_restricted_and_oidc_bearer_accepted(
 def test_dry_run_not_found_and_error_sanitization(monkeypatch: pytest.MonkeyPatch):
     _clear_auth_env(monkeypatch)
     monkeypatch.setenv("INGESTION_ADMIN_TOKEN", "topsecret")
+    monkeypatch.setenv("INGESTION_ALLOWED_DATASETS", "missing_ds,raw_ds")
     auth_headers = {"X-Admin-Token": "topsecret"}
 
     app, _, _ = _build_test_app_and_mocks(monkeypatch, project_id="proj")

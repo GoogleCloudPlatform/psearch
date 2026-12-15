@@ -39,6 +39,7 @@ Real project IDs, service-account emails and service URLs are intentionally repl
 | `GEN_AI_ALLOWED_IMAGE_HOSTS` | unset (`""`) or explicit CDN/GCS hostnames | optional `gen-ai-service` allowlist for outbound `https://` / `gs://` product image fetches (pinned-DNS/IP SSRF guard is always active) |
 | `GEN_AI_MAX_IMAGE_BYTES` | `10485760` (`10 MiB`) | `gen-ai-service` byte ceiling for product image downloads and `POST /generate-enhanced-image` base64 payloads (`HTTP 413` when exceeded) |
 | `GEN_AI_IMAGE_FETCH_TIMEOUT_SECONDS` / `GEN_AI_MAX_IMAGE_REDIRECTS` | defaults `10.0` / `0` | `gen-ai-service` outbound image timeout (`min(5s, timeout)` connect) and redirect cap (`0..3`, `0` rejects all `3xx`) |
+| `GEN_AI_ALLOWED_DATASETS` / `INGESTION_ALLOWED_DATASETS` | defaults `psearch_raw,psearch` | comma-separated allowlist of BigQuery dataset IDs permitted in SQL dry-run validation (`POST /sql/validate` and `POST /dry-run-query`); cross-project references, `INFORMATION_SCHEMA`, and multi-statement scripts are rejected (`HTTP 403`) before calling BigQuery |
 | `BOOST_WEIGHT`, `SESSION_BOOST_WEIGHT`, `LTR_MODEL_JSON` | defaults (`0.002`, `0.003`, baseline model) | |
 
 Service account: `<RUNTIME_SA>`. Full variable reference: [DESIGN.md §16](DESIGN.md#16-configuration-environment).

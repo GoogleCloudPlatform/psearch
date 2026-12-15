@@ -824,3 +824,81 @@ def test_gen_ai_image_ssrf_and_max_bytes_iac_variables_and_wiring():
         == "${var.gen_ai_max_image_bytes}"
     )
 
+
+def test_gen_ai_and_ingestion_source_wire_allowed_datasets_defaults():
+    gen_ai_main = _load_tf(IAC_ROOT / "modules" / "gen_ai" / "main.tf")
+    gen_ai_services = [
+        r["google_cloud_run_v2_service"]["gen_ai_service"]
+        for r in gen_ai_main.get("resource", [])
+        if "google_cloud_run_v2_service" in r
+    ]
+    assert len(gen_ai_services) == 1
+    gen_ai_envs = {
+        e["name"]: e["value"]
+        for e in gen_ai_services[0]["template"][0]["containers"][0]["env"]
+    }
+    assert gen_ai_envs["GEN_AI_ALLOWED_DATASETS"] == "${var.allowed_datasets}"
+
+    gen_ai_vars = {
+        k: v
+        for item in _load_tf(IAC_ROOT / "modules" / "gen_ai" / "variables.tf").get(
+            "variable", []
+        )
+        for k, v in item.items()
+    }
+    assert gen_ai_vars["allowed_datasets"]["default"] == "psearch_raw,psearch"
+    assert len(gen_ai_vars["allowed_datasets"].get("validation", [])) >= 1
+    assert "alltrue" in gen_ai_vars["allowed_datasets"]["validation"][0]["condition"]
+
+    ing_main = _load_tf(IAC_ROOT / "modules" / "ingestion_source" / "main.tf")
+    ing_services = [
+        r["google_cloud_run_v2_service"]["ingestion_source_service"]
+        for r in ing_main.get("resource", [])
+        if "google_cloud_run_v2_service" in r
+    ]
+    assert len(ing_services) == 1
+    ing_envs = {
+        e["name"]: e["value"]
+        for e in ing_services[0]["template"][0]["containers"][0]["env"]
+    }
+    assert (
+        ing_envs["INGESTION_ALLOWED_DATASETS"] == "${var.ingestion_allowed_datasets}"
+    )
+
+    ing_vars = {
+        k: v
+        for item in _load_tf(
+            IAC_ROOT / "modules" / "ingestion_source" / "variables.tf"
+        ).get("variable", [])
+        for k, v in item.items()
+    }
+    assert ing_vars["ingestion_allowed_datasets"]["default"] == "psearch_raw,psearch"
+    assert len(ing_vars["ingestion_allowed_datasets"].get("validation", [])) >= 1
+    assert (
+        "alltrue"
+        in ing_vars["ingestion_allowed_datasets"]["validation"][0]["condition"]
+    )
+
+    root_vars = {
+        k: v
+        for item in _load_tf(IAC_ROOT / "variables.tf").get("variable", [])
+        for k, v in item.items()
+    }
+    for var_name in ("gen_ai_allowed_datasets", "ingestion_allowed_datasets"):
+        assert root_vars[var_name]["default"] == "psearch_raw,psearch"
+        assert len(root_vars[var_name].get("validation", [])) >= 1
+        assert "alltrue" in root_vars[var_name]["validation"][0]["condition"]
+
+    root_modules = {
+        k: v
+        for item in _load_tf(IAC_ROOT / "main.tf").get("module", [])
+        for k, v in item.items()
+    }
+    assert (
+        root_modules["gen_ai"]["allowed_datasets"] == "${var.gen_ai_allowed_datasets}"
+    )
+    assert (
+        root_modules["ingestion_source"]["ingestion_allowed_datasets"]
+        == "${var.ingestion_allowed_datasets}"
+    )
+

@@ -75,6 +75,17 @@ variable "ingestion_max_upload_size_bytes" {
   default     = 52428800
 }
 
+variable "ingestion_allowed_datasets" {
+  description = "Comma-separated allowlist of BigQuery dataset IDs permitted for ingestion-source-service operations and SQL dry-run validation (defaults to psearch_raw,psearch)"
+  type        = string
+  default     = "psearch_raw,psearch"
+
+  validation {
+    condition     = length(trimspace(var.ingestion_allowed_datasets)) > 0 && alltrue([for ds in split(",", var.ingestion_allowed_datasets) : can(regex("^[A-Za-z0-9_]{1,1024}$", trimspace(ds)))])
+    error_message = "ingestion_allowed_datasets must be a non-empty comma-separated list of valid BigQuery dataset IDs (no wildcards)."
+  }
+}
+
 variable "ingestion_source_ingress" {
   description = "Cloud Run ingress traffic setting for ingestion-source-service"
   type        = string
@@ -179,6 +190,17 @@ variable "gen_ai_max_image_bytes" {
   validation {
     condition     = var.gen_ai_max_image_bytes > 0 && floor(var.gen_ai_max_image_bytes) == var.gen_ai_max_image_bytes
     error_message = "gen_ai_max_image_bytes must be a positive integer."
+  }
+}
+
+variable "gen_ai_allowed_datasets" {
+  description = "Comma-separated allowlist of BigQuery dataset IDs permitted in gen-ai-service SQL dry-run validation (defaults to psearch_raw,psearch)"
+  type        = string
+  default     = "psearch_raw,psearch"
+
+  validation {
+    condition     = length(trimspace(var.gen_ai_allowed_datasets)) > 0 && alltrue([for ds in split(",", var.gen_ai_allowed_datasets) : can(regex("^[A-Za-z0-9_]{1,1024}$", trimspace(ds)))])
+    error_message = "gen_ai_allowed_datasets must be a non-empty comma-separated list of valid BigQuery dataset IDs (no wildcards)."
   }
 }
 

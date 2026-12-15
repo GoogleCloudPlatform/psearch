@@ -65,6 +65,11 @@ from .services.sql.common.input_validation import (
 )
 from .services.sql.common.schema_utils import SchemaLoader
 from .services.sql.pipeline.transformation_pipeline import TransformationPipeline
+from .services.sql.validation.dry_run_policy import (
+    SQLDryRunConfigError,
+    SQLDryRunPolicyError,
+    SQLDryRunSyntaxError,
+)
 from .services.sql_fix_service import SQLFixService
 from .tasks import task_manager
 
@@ -1146,6 +1151,18 @@ async def validate_sql(
 
     except HTTPException:
         raise
+    except SQLDryRunPolicyError as exc:
+        logger.warning("Rejected SQL validation request by dry-run policy: %s", exc)
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
+    except SQLDryRunSyntaxError as exc:
+        logger.warning("Rejected malformed SQL validation request: %s", exc)
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except SQLDryRunConfigError as exc:
+        logger.error("Invalid SQL validation configuration: %s", exc)
+        raise HTTPException(
+            status_code=500,
+            detail="Internal server configuration error",
+        ) from exc
     except Exception:
         logger.error("Error validating SQL", exc_info=True)
         raise HTTPException(

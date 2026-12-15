@@ -17,10 +17,17 @@ import json
 import logging
 import os
 import re  # For parsing error messages
-from typing import Any, Dict, Optional
+from typing import Any, Dict, Iterable, Optional
 
 from google.api_core.exceptions import BadRequest, Forbidden, NotFound
 from google.cloud import bigquery
+
+from .dry_run_policy import (
+    SQLDryRunConfigError,
+    SQLDryRunPolicyError,
+    SQLDryRunSyntaxError,
+    validate_dry_run_sql,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -252,14 +259,21 @@ class SQLValidator:
     Corresponds to Step 4 of the multi-step SQL strategy.
     """
 
-    def __init__(self, project_id: str):
+    def __init__(
+        self,
+        project_id: str,
+        allowed_datasets: Optional[Iterable[str]] = None,
+    ):
         """
         Initializes the SQLValidator.
 
         Args:
             project_id: The Google Cloud Project ID.
+            allowed_datasets: Optional explicit BigQuery dataset allowlist for dry runs.
+                When omitted, defaults to ``GEN_AI_ALLOWED_DATASETS`` (or ``psearch_raw,psearch``).
         """
         self.project_id = project_id
+        self.allowed_datasets = allowed_datasets
         try:
             self.bigquery_client = bigquery.Client(project=project_id)
             logger.info(f"BigQuery client initialized for project: {project_id}")
@@ -392,10 +406,18 @@ class SQLValidator:
 
         logger.info(f"Validating SQL with dry run (timeout: {timeout_seconds}s)...")
 
+        validate_dry_run_sql(
+            sql_script,
+            project_id=self.project_id,
+            allowed_datasets=self.allowed_datasets,
+            env_var="GEN_AI_ALLOWED_DATASETS",
+        )
+
         try:
             job_config = bigquery.QueryJobConfig(
                 dry_run=True,
-                use_query_cache=False  # Important for validation
+                use_query_cache=False,  # Important for validation
+                default_dataset=None,
             )
 
             try:
@@ -409,6 +431,13 @@ class SQLValidator:
                 query_body = _extract_ctas_query_body(sql_script)
                 if query_body is None:
                     return self._build_access_or_not_found_result(outer_exc)
+
+                validate_dry_run_sql(
+                    query_body,
+                    project_id=self.project_id,
+                    allowed_datasets=self.allowed_datasets,
+                    env_var="GEN_AI_ALLOWED_DATASETS",
+                )
 
                 logger.info(
                     "CTAS dry run hit destination %s; retrying dry run on inner query body.",
@@ -425,6 +454,9 @@ class SQLValidator:
                     return self._build_bad_request_result(inner_bad_req)
                 except (Forbidden, NotFound) as inner_perm_exc:
                     return self._build_access_or_not_found_result(inner_perm_exc)
+
+        except (SQLDryRunPolicyError, SQLDryRunSyntaxError, SQLDryRunConfigError):
+            raise
 
         except BadRequest as e:
             return self._build_bad_request_result(e)
